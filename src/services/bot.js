@@ -37,7 +37,23 @@ export async function processAccount(account, accountIndex = 1, totalAccounts = 
     if (!accessToken || authService.isTokenExpired(accessToken)) {
       if (refreshToken) {
         logger.info('Access token expired. Refreshing session...', 'AUTH');
-        const session = await authService.refreshSession(refreshToken);
+        let session = null;
+        let lastErr = null;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            session = await authService.refreshSession(refreshToken);
+            break;
+          } catch (refErr) {
+            lastErr = refErr;
+            if (attempt < 3) {
+              logger.warn(`Token refresh attempt ${attempt} failed: ${refErr.message}. Retrying in 2s...`, 'AUTH');
+              await new Promise(r => setTimeout(r, 2000));
+            }
+          }
+        }
+        if (!session) {
+          throw lastErr || new Error('Failed to refresh session after 3 attempts');
+        }
         accessToken = session.accessToken;
         refreshToken = session.refreshToken;
         account.accessToken = accessToken;
@@ -52,6 +68,7 @@ export async function processAccount(account, accountIndex = 1, totalAccounts = 
     logger.accountCard(accountIndex, totalAccounts, account.email);
     logger.error(`Authentication error: ${err.message}`, 'AUTH');
     result.error = err.message;
+    result.xp = account.xp_balance || 0;
     return result;
   }
 
